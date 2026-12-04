@@ -17,6 +17,7 @@ public record TournamentResponse(
         int maxPlayers,
         long entryFeeNexus,
         BigDecimal prizePool,
+        BigDecimal revenue,
         int questionCount,
         LocalDateTime startsAt,
         LocalDateTime createdAt
@@ -33,6 +34,7 @@ public record TournamentResponse(
                 t.getMaxPlayers(),
                 t.getEntryFeeNexus(),
                 t.getPrizePool(),
+                t.getRevenue(),
                 t.getQuestionCount(),
                 t.getStartsAt(),
                 t.getCreatedAt()

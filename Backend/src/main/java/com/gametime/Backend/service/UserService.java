@@ -8,6 +8,8 @@ import com.gametime.Backend.request.SignupRequest;
 import com.gametime.Backend.request.WalletRequest;
 import com.gametime.Backend.response.UserResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class UserService {
 
@@ -46,18 +49,31 @@ public class UserService {
 
     @Transactional
     public UserResponse login(LoginRequest req) {
-        User user = userRepository.findByEmail(normalizeEmail(req.email()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+        String email = normalizeEmail(req.email());
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> {
+                    log.warn("Login failed: user not found for email={}", email);
+                    return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+                });
+
         if (!passwordMatches(req.password(), user.getPassword())) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials..");
+            log.warn("Login failed: invalid password for userId={}, email={}", user.getId(), email);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
+
         if (user.getStatus() != UserStatus.ACTIVE) {
+            log.warn("Login failed: inactive account for userId={}, status={}", user.getId(), user.getStatus());
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is not active");
         }
+
         if (!user.getPassword().startsWith("$2")) {
             user.setPassword(passwordEncoder.encode(req.password()));
             userRepository.save(user);
+            log.info("Upgraded legacy password hash to BCrypt for userId={}", user.getId());
         }
+
+        log.info("Login successful for userId={}", user.getId());
         return UserResponse.from(user);
     }
 

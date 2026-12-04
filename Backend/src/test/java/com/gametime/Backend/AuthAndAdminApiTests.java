@@ -1,6 +1,7 @@
 package com.gametime.Backend;
 
 import com.gametime.Backend.config.SessionAuthorization;
+import com.gametime.Backend.entity.Tournament;
 import com.gametime.Backend.entity.User;
 import com.gametime.Backend.repository.TournamentRepository;
 import com.gametime.Backend.repository.UserRepository;
@@ -207,6 +208,62 @@ class AuthAndAdminApiTests {
     }
 
     @Test
+    void adminOverviewReturnsPersistedMetricsAndRequiresAdminSession() throws Exception {
+        mockMvc.perform(get("/api/admin/dashboard/overview"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/dashboard/stream"))
+                .andExpect(status().isUnauthorized());
+
+        User admin = userRepository.save(User.builder()
+                .name("Overview Admin")
+                .email("overview-admin-" + System.nanoTime() + "@example.com")
+                .password(passwordEncoder.encode("StrongPass123!"))
+                .role(User.UserRole.ADMIN)
+                .build());
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(SessionAuthorization.USER_ID_ATTRIBUTE, admin.getId());
+        var baselineResult = mockMvc.perform(get("/api/admin/dashboard/overview").session(session))
+                .andExpect(status().isOk())
+                .andReturn();
+        var baseline = objectMapper.readTree(baselineResult.getResponse().getContentAsString());
+
+        userRepository.save(User.builder()
+                .name("Overview Active")
+                .email("overview-active-" + System.nanoTime() + "@example.com")
+                .password(passwordEncoder.encode("StrongPass123!"))
+                .build());
+        userRepository.save(User.builder()
+                .name("Overview Suspended")
+                .email("overview-suspended-" + System.nanoTime() + "@example.com")
+                .password(passwordEncoder.encode("StrongPass123!"))
+                .status(User.UserStatus.SUSPENDED)
+                .build());
+        tournamentRepository.save(Tournament.builder()
+                .title("Overview Live Tournament")
+                .category("Science")
+                .status(Tournament.TournamentStatus.LIVE)
+                .maxPlayers(10)
+                .prizePool(java.math.BigDecimal.valueOf(100))
+                .revenue(java.math.BigDecimal.valueOf(40))
+                .startsAt(LocalDateTime.now().plusHours(1))
+                .build());
+
+        mockMvc.perform(get("/api/admin/dashboard/overview").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalUsers").value(baseline.path("totalUsers").asLong() + 2))
+                .andExpect(jsonPath("$.activeUsers").value(baseline.path("activeUsers").asLong() + 1))
+                .andExpect(jsonPath("$.liveTournaments").value(baseline.path("liveTournaments").asLong() + 1))
+                .andExpect(jsonPath("$.tournamentRevenueInr")
+                        .value(baseline.path("tournamentRevenueInr").asDouble() + 40))
+                .andExpect(jsonPath("$.series").isArray())
+                .andExpect(jsonPath("$.series", hasSize(90)))
+                .andExpect(jsonPath("$.health", hasSize(7)))
+                .andExpect(jsonPath("$.health[0].value").value("Connected"))
+                .andExpect(jsonPath("$.health[3].label").value("API latency (5m avg)"))
+                .andExpect(jsonPath("$.health[4].label").value("API error rate (5xx)"));
+    }
+
+    @Test
     void approvedInrTopUpFundsWalletAndUserCanJoinTournament() throws Exception {
         User user = userRepository.save(User.builder()
                 .name("Wallet User")
@@ -267,7 +324,8 @@ class AuthAndAdminApiTests {
 
         mockMvc.perform(post("/api/tournaments/{id}/join", tournamentId).session(userSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.currentPlayers").value(1));
+                .andExpect(jsonPath("$.currentPlayers").value(1))
+                .andExpect(jsonPath("$.revenue").value(100));
         mockMvc.perform(get("/api/tournaments/mine").session(userSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))

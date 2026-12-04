@@ -4,6 +4,7 @@ import com.gametime.Backend.entity.Tournament;
 import com.gametime.Backend.entity.Tournament.TournamentStatus;
 import com.gametime.Backend.entity.TournamentQuestion;
 import com.gametime.Backend.entity.User;
+import com.gametime.Backend.config.CacheNames;
 import com.gametime.Backend.repository.TournamentRepository;
 import com.gametime.Backend.repository.UserRepository;
 import com.gametime.Backend.request.CreateQuestionRequest;
@@ -11,6 +12,8 @@ import com.gametime.Backend.request.CreateTournamentRequest;
 import com.gametime.Backend.response.AdminQuestionResponse;
 import com.gametime.Backend.response.PublicQuestionResponse;
 import com.gametime.Backend.response.TournamentResponse;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,22 +34,27 @@ public class TournamentService {
 
     // ── READ ─────────────────────────────────────────────────────────────────
 
+    @Cacheable(cacheNames = CacheNames.TOURNAMENT_READS, key = "'all'", sync = true)
+    @Transactional(readOnly = true)
     public List<TournamentResponse> getAllTournaments() {
         return tournamentRepository.findAll()
                 .stream()
                 .map(TournamentResponse::from)
-                .toList();
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
+    @Cacheable(cacheNames = CacheNames.TOURNAMENT_READS, key = "'id:' + #id")
+    @Transactional(readOnly = true)
     public TournamentResponse getTournamentById(Long id) {
         return TournamentResponse.from(findOrThrow(id));
     }
 
+    @Cacheable(cacheNames = CacheNames.PUBLIC_TOURNAMENT_QUESTIONS, key = "#id")
     @Transactional(readOnly = true)
     public List<PublicQuestionResponse> getTournamentQuestions(Long id) {
         return findOrThrow(id).getQuestions().stream()
                 .map(PublicQuestionResponse::from)
-                .toList();
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     @Transactional(readOnly = true)
@@ -56,6 +64,10 @@ public class TournamentService {
                 .toList();
     }
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse updateTournament(Long id, CreateTournamentRequest req) {
         Tournament tournament = findOrThrow(id);
@@ -81,6 +93,10 @@ public class TournamentService {
         return TournamentResponse.from(tournamentRepository.save(tournament));
     }
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse joinTournament(Long tournamentId, Long userId) {
         Tournament tournament = tournamentRepository.findByIdForUpdate(tournamentId)
@@ -111,6 +127,7 @@ public class TournamentService {
         user.setInrBalance(user.getInrBalance().subtract(entryFeeInr));
         user.getJoinedTournaments().add(tournament);
         tournament.setCurrentPlayers(tournament.getCurrentPlayers() + 1);
+        tournament.setRevenue(tournament.getRevenue().add(entryFeeInr));
         tournament.getRegisteredUsers().add(user);
         userRepository.save(user);
         return TournamentResponse.from(tournamentRepository.save(tournament));
@@ -125,15 +142,21 @@ public class TournamentService {
                 .toList();
     }
 
+    @Cacheable(cacheNames = CacheNames.TOURNAMENT_READS, key = "'status:' + #status.name()", sync = true)
+    @Transactional(readOnly = true)
     public List<TournamentResponse> getTournamentsByStatus(TournamentStatus status) {
         return tournamentRepository.findByStatus(status)
                 .stream()
                 .map(TournamentResponse::from)
-                .toList();
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     // ── CREATE ───────────────────────────────────────────────────────────────
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse createTournament(CreateTournamentRequest req) {
         validateQuestions(req);
@@ -179,6 +202,10 @@ public class TournamentService {
 
     // ── LIFECYCLE ACTIONS ────────────────────────────────────────────────────
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse startTournament(Long id) {
         Tournament t = findOrThrow(id);
@@ -190,6 +217,10 @@ public class TournamentService {
         return TournamentResponse.from(tournamentRepository.save(t));
     }
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse endTournament(Long id) {
         Tournament t = findOrThrow(id);
@@ -201,6 +232,10 @@ public class TournamentService {
         return TournamentResponse.from(tournamentRepository.save(t));
     }
 
+    @CacheEvict(cacheNames = {
+            CacheNames.TOURNAMENT_READS,
+            CacheNames.PUBLIC_TOURNAMENT_QUESTIONS
+    }, allEntries = true)
     @Transactional
     public TournamentResponse cancelTournament(Long id) {
         Tournament t = findOrThrow(id);

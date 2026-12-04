@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 @Repository
 public interface WalletTopUpRequestRepository extends JpaRepository<WalletTopUpRequest, Long> {
@@ -20,6 +21,11 @@ public interface WalletTopUpRequestRepository extends JpaRepository<WalletTopUpR
     List<WalletTopUpRequest> findByUser_IdOrderByCreatedAtDesc(Long userId);
 
     List<WalletTopUpRequest> findByStatusOrderByCreatedAtAsc(TopUpStatus status);
+
+    List<WalletTopUpRequest> findByStatusAndReviewedAtGreaterThanEqual(
+            TopUpStatus status, LocalDateTime reviewedAt);
+
+    List<WalletTopUpRequest> findTop10ByOrderByCreatedAtDesc();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select request from WalletTopUpRequest request join fetch request.user where request.id = :id")
